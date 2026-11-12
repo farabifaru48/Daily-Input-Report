@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>DSF Fashion Ltd – Daily Input Report</title>
+<style>
+:root{--bg:#eef1f4;--card:#fff;--ink:#17232f;--mut:#667684;--bd:#d5dce3;--acc:#0f7b6c;--acc-t:#fff;--soft:#e4f3ef;--warn:#b4531a;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1820;--card:#18242e;--ink:#e8eef3;--mut:#93a4b2;--bd:#2c3b48;--acc:#2bb59f;--acc-t:#06231e;--soft:#16332f;--warn:#f0a061}}
+:root[data-theme="dark"]{--bg:#0f1820;--card:#18242e;--ink:#e8eef3;--mut:#93a4b2;--bd:#2c3b48;--acc:#2bb59f;--acc-t:#06231e;--soft:#16332f;--warn:#f0a061}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans Bengali",sans-serif}
+main{max-width:640px;margin:0 auto;padding:16px 14px 40px}
+h1{font-size:1.3rem;margin:4px 0 2px;letter-spacing:-.01em}
+.sub{color:var(--mut);margin:0 0 14px;font-size:.92rem}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:12px;margin-bottom:12px}
+label{display:block;font-size:.8rem;color:var(--mut);margin-bottom:3px}
+input{width:100%;font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--bd);border-radius:7px;padding:9px 10px;min-width:0}
+input:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.lh{display:flex;gap:8px;align-items:end;margin-bottom:10px}
+.lh>div{flex:1}
+.lh input{font-weight:700}
+.row{display:grid;grid-template-columns:1fr 1.2fr 84px 32px;gap:6px;margin-bottom:6px;align-items:center}
+.cols{display:grid;grid-template-columns:1fr 1.2fr 84px 32px;gap:6px;font-size:.75rem;color:var(--mut);margin-bottom:3px}
+.row input[data-f=p]{text-align:right;font-variant-numeric:tabular-nums}
+button{font:inherit;border:1px solid var(--bd);background:var(--card);color:var(--ink);border-radius:7px;padding:8px 12px;cursor:pointer}
+button.x{padding:6px 0;color:var(--mut)}
+button.add{width:100%;border-style:dashed;color:var(--acc);margin-top:2px}
+.tot{display:flex;justify-content:space-between;margin-top:10px;padding-top:8px;border-top:1px solid var(--bd);font-weight:700;font-variant-numeric:tabular-nums}
+.grand{background:var(--soft);border-color:var(--acc);display:flex;justify-content:space-between;font-weight:700;font-size:1.1rem;font-variant-numeric:tabular-nums}
+.warn{color:var(--warn);font-size:.85rem;margin:0 0 10px}
+pre{white-space:pre-wrap;word-break:break-word;margin:0;font:.88rem/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--bg);border:1px solid var(--bd);border-radius:8px;padding:10px}
+.go{display:flex;gap:8px;margin-top:10px}
+.go button{flex:1;padding:12px;font-weight:700}
+.wa{background:var(--acc);color:var(--acc-t);border-color:var(--acc)}
+.wa:disabled{opacity:.45;cursor:not-allowed}
+.ln{color:var(--mut);font-size:.85rem;text-align:center;margin-top:6px}
+.sample{opacity:.55}
+canvas{width:100%;height:auto;border:1px solid var(--bd);border-radius:8px;background:#fff;display:block}
+</style></head><body><main>
+<h1>Daily Input Report</h1>
+<p class="sub">DSF Fashion Ltd – fill in your line, style, color and pcs, then send it to the WhatsApp group.</p>
+
+<div class="card two">
+  <div><label for="nm">Your name</label><input id="nm" placeholder="e.g. Rahim"></div>
+  <div><label for="dt">Date</label><input id="dt" type="date"></div>
+</div>
+
+<div id="lines"></div>
+<button class="add" id="addLine" style="margin-bottom:12px">+ Add another line</button>
+
+<div class="card grand"><span>Grand total</span><span id="gt">0 pcs</span></div>
+
+<div class="card">
+  <label id="pl">Message preview</label>
+  <p class="warn" id="wn" hidden></p>
+  <canvas id="cv" aria-label="Report preview"></canvas><pre id="pv" hidden></pre>
+  <button class="wa" id="wa" style="width:100%;margin-top:10px;padding:12px;font-weight:700">Send table on WhatsApp (image)</button>
+  <div class="go">
+    <button id="cp">Copy text</button>
+    <button id="wt">Send as text</button>
+  </div>
+  <div class="ln" id="st"></div>
+</div>
+<button id="rs" style="width:100%">Clear today’s entries</button>
+</main>
+<script>
+const K='dsf_input_v1';
+const $=id=>document.getElementById(id);
+const fmt=n=>Number(n).toLocaleString('en-US');
+const newLine=n=>({name:'Line '+n,rows:[{s:'',c:'',p:''}]});
+function todayStr(){const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
+let S;
+try{S=JSON.parse(localStorage.getItem(K)||'null')}catch(e){S=null}
+if(!S||!Array.isArray(S.lines)||!S.lines.length)S={name:'',date:todayStr(),lines:[newLine(1),newLine(2)]};
+if(S.date!==todayStr()){S.date=todayStr();S.lines=[newLine(1),newLine(2)]}
+function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+
+function render(){
+  $('lines').innerHTML=S.lines.map((l,i)=>`
+  <div class="card" data-l="${i}">
+    <div class="lh"><div><label>Line name</label><input data-f="n" value="${esc(l.name)}"></div>
+    ${S.lines.length>1?'<button class="x" data-a="dl" title="Remove line" style="padding:9px 12px">Remove</button>':''}</div>
+    <div class="cols"><span>Style</span><span>Color</span><span style="text-align:right">Pcs</span><span></span></div>
+    ${l.rows.map((r,j)=>`<div class="row" data-r="${j}">
+      <input data-f="s" value="${esc(r.s)}" placeholder="Style" autocomplete="off">
+      <input data-f="c" value="${esc(r.c)}" placeholder="Color" autocomplete="off">
+      <input data-f="p" value="${esc(r.p)}" placeholder="0" inputmode="numeric">
+      <button class="x" data-a="dr" title="Remove row" aria-label="Remove row">✕</button></div>`).join('')}
+    <button class="add" data-a="ar">+ Add row</button>
+    <div class="tot"><span>Line total</span><span data-lt>0 pcs</span></div>
+  </div>`).join('');
+  update();
+}
+
+function groups(l){
+  const m=new Map();
+  l.rows.forEach(r=>{
+    const s=r.s.trim(),c=r.c.trim(),p=parseInt(String(r.p).replace(/[^\d]/g,''),10)||0;
+    if(!s&&!c&&!p)return;
+    const k=s.toUpperCase()+'|'+c.toUpperCase(),e=m.get(k)||{s,c,p:0,bad:false};
+    e.p+=p;if(!s||!c||!p)e.bad=true;m.set(k,e);
+  });
+  return [...m.values()];
+}
+
+function build(){
+  const out=[];let g=0,bad=0;
+  S.lines.forEach(l=>{
+    const gs=groups(l);if(!gs.length)return;
+    let t=0;out.push('*'+(l.name.trim()||'Line')+'*');
+    gs.forEach(e=>{out.push('• '+(e.s||'?')+' | '+(e.c||'?')+' – '+fmt(e.p)+' pcs');t+=e.p;if(e.bad)bad++});
+    out.push('Line total: '+fmt(t)+' pcs','');g+=t;
+  });
+  const [y,m,d]=S.date.split('-');
+  const head=['Dear Sir,','Today My Input Status','Date: '+d+'-'+m+'-'+y,'Factory: DSF Fashion Ltd',''];
+  const foot=['*Grand total: '+fmt(g)+' pcs*','','Thanks,',S.name.trim()||'—'];
+  return{text:out.length?head.concat(out,foot).join('\n'):'',g,bad};
+}
+
+function rowsData(){
+  const R=[];let g=0;
+  S.lines.forEach(l=>{
+    const gs=groups(l);if(!gs.length)return;
+    const n=l.name.trim()||'Line';let t=0;
+    gs.forEach(e=>{R.push({k:'d',v:[n,e.s||'?',e.c||'?',fmt(e.p)]});t+=e.p});
+    R.push({k:'t',v:['','',n+' total',fmt(t)]});g+=t;
+  });
+  return{R,g};
+}
+function sampleData(){
+  return{g:2900,R:[
+    {k:'d',v:['Line 1','7861508','FOAM','1,200']},{k:'d',v:['Line 1','2050100094','PEONY AOP','800']},{k:'t',v:['','','Line 1 total','2,000']},
+    {k:'d',v:['Line 2','7861508','FOAM','900']},{k:'t',v:['','','Line 2 total','900']}]};
+}
+function draw(R,g,sample){
+  const cv=$('cv'),x=cv.getContext('2d'),sc=2,pad=14,rh=32,F='system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+  const hd=['Line','Style','Color','Input (pcs)'];
+  const rows=[{k:'h',v:hd}].concat(R,[{k:'g',v:['','','GRAND TOTAL',fmt(g)]}]);
+  x.font='600 15px '+F;
+  const W=hd.map((_,i)=>Math.max(...rows.map(r=>x.measureText(r.v[i]).width))+26);
+  let tw=W.reduce((a,b)=>a+b,0);
+  if(tw<380){const k=380/tw;for(let i=0;i<4;i++)W[i]*=k;tw=380}
+  const [y,m,d]=S.date.split('-'),top=70,H=top+rh*rows.length+pad;
+  cv.width=(tw+pad*2)*sc;cv.height=H*sc;x.scale(sc,sc);
+  x.fillStyle='#fff';x.fillRect(0,0,tw+pad*2,H);
+  x.fillStyle='#17232f';x.textBaseline='middle';x.textAlign='left';
+  x.font='700 19px '+F;x.fillText('DSF Fashion Ltd \u2013 Daily Input Report',pad,24);
+  x.font='400 14px '+F;x.fillText('Date: '+d+'-'+m+'-'+y+(S.name.trim()?'   |   Prepared by: '+S.name.trim():''),pad,50);
+  rows.forEach((r,j)=>{
+    let cx=pad;const cy=top+j*rh;
+    r.v.forEach((t,i)=>{
+      x.fillStyle=r.k==='h'?'#1f3a5f':r.k==='d'?'#fff':'#e3e8ee';x.fillRect(cx,cy,W[i],rh);
+      x.strokeStyle='#b8c2cc';x.strokeRect(cx+.5,cy+.5,W[i],rh);
+      x.fillStyle=r.k==='h'?'#fff':'#17232f';x.font=(r.k==='d'?'400':'700')+' 15px '+F;
+      if(i===3){x.textAlign='right';x.fillText(t,cx+W[i]-10,cy+rh/2+1)}
+      else{x.textAlign='left';x.fillText(t,cx+10,cy+rh/2+1)}
+      cx+=W[i];
+    });
+  });
+  cv.classList.toggle('sample',sample);
+}
+function update(){
+  document.querySelectorAll('#lines .card').forEach((el,i)=>{
+    el.querySelector('[data-lt]').textContent=fmt(groups(S.lines[i]).reduce((a,e)=>a+e.p,0))+' pcs';
+  });
+  const b=build();
+  $('gt').textContent=fmt(b.g)+' pcs';
+  const [sy,sm,sd]=S.date.split('-');
+  const SAMPLE=['Dear Sir,','Today My Input Status','Date: '+sd+'-'+sm+'-'+sy,'Factory: DSF Fashion Ltd','','*Line 1*','• 7861508 | FOAM – 1,200 pcs','• 2050100094 | PEONY AOP – 800 pcs','Line total: 2,000 pcs','','*Line 2*','• 7861508 | FOAM – 900 pcs','Line total: 900 pcs','','*Grand total: 2,900 pcs*','','Thanks,',S.name.trim()||'Your name'].join('\n');
+  const D=b.text?rowsData():sampleData();
+  draw(D.R,D.g,!b.text);
+  $('pl').textContent=b.text?'Message preview':'Sample preview – enter style, color and pcs above and this will change to your report';
+  $('wa').disabled=$('wt').disabled=!b.text||b.g===0;
+  const w=$('wn');w.hidden=!b.bad;
+  if(b.bad)w.textContent=b.bad+' row(s) are missing a style, color or pcs. Please check before sending.';
+  save();
+}
+
+$('nm').value=S.name;$('dt').value=S.date;
+$('nm').oninput=e=>{S.name=e.target.value;update()};
+$('dt').onchange=e=>{if(e.target.value){S.date=e.target.value;update()}};
+$('addLine').onclick=()=>{S.lines.push(newLine(S.lines.length+1));render()};
+$('lines').addEventListener('input',e=>{
+  const f=e.target.dataset.f;if(!f)return;
+  const li=+e.target.closest('[data-l]').dataset.l,rw=e.target.closest('[data-r]');
+  if(f==='n')S.lines[li].name=e.target.value;
+  else S.lines[li].rows[+rw.dataset.r][f]=e.target.value;
+  update();
+});
+$('lines').addEventListener('click',e=>{
+  const a=e.target.dataset.a;if(!a)return;
+  const li=+e.target.closest('[data-l]').dataset.l,l=S.lines[li];
+  if(a==='ar')l.rows.push({s:'',c:'',p:''});
+  if(a==='dr'){l.rows.splice(+e.target.closest('[data-r]').dataset.r,1);if(!l.rows.length)l.rows.push({s:'',c:'',p:''})}
+  if(a==='dl')S.lines.splice(li,1);
+  render();
+});
+$('wa').onclick=async()=>{
+  const b=build();if(!b.text)return;
+  const bl=await new Promise(r=>$('cv').toBlob(r,'image/png'));
+  const f=new File([bl],'DSF-input-'+S.date+'.png',{type:'image/png'});
+  if(navigator.canShare&&navigator.canShare({files:[f]})){
+    try{await navigator.share({files:[f],text:'Dear Sir,\nToday My Input Status'});return}catch(e){if(e.name==='AbortError')return}
+  }
+  const a=document.createElement('a');a.href=URL.createObjectURL(bl);a.download=f.name;a.click();
+  $('st').textContent='Table image saved. Open the WhatsApp group, attach this image and write: Dear Sir, Today My Input Status';
+};
+$('wt').onclick=()=>{
+  const b=build();if(!b.text)return;
+  window.open('https://wa.me/?text='+encodeURIComponent(b.text),'_blank');
+  $('st').textContent='WhatsApp opened. Choose the DSF group and press send.';
+};
+$('cp').onclick=async()=>{
+  const b=build();if(!b.text)return;
+  try{await navigator.clipboard.writeText(b.text);$('st').textContent='Copied. Paste it in the WhatsApp group.'}
+  catch(e){const r=document.createRange();r.selectNodeContents($('pv'));const s=getSelection();s.removeAllRanges();s.addRange(r);$('st').textContent='Text selected. Press copy on your phone.'}
+};
+$('rs').onclick=()=>{if(confirm('Clear all of today’s entries?')){S.lines=[newLine(1),newLine(2)];render()}};
+render();
+</script></body></html>
