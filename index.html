@@ -38,9 +38,41 @@ pre{white-space:pre-wrap;word-break:break-word;margin:0;font:.88rem/1.5 ui-monos
 .ln{color:var(--mut);font-size:.85rem;text-align:center;margin-top:6px}
 .sample{opacity:.55}
 canvas{width:100%;height:auto;border:1px solid var(--bd);border-radius:8px;background:#fff;display:block}
+.tabs{display:flex;gap:6px;margin:0 0 10px}
+.tabs button{flex:1;padding:10px;font-weight:700}
+.tabs button.on{background:var(--acc);color:var(--acc-t);border-color:var(--acc)}
+.sv{font-size:.8rem;margin:0 0 12px;padding:6px 10px;border-radius:7px;background:var(--soft);color:var(--ink)}
+.sv.off{background:transparent;border:1px solid var(--warn);color:var(--warn)}
+.note{font-size:.85rem;color:var(--warn);margin:0 0 10px}
+.rp-top{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sum{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.sum>div{flex:1;min-width:90px;background:var(--soft);border:1px solid var(--acc);border-radius:10px;padding:8px 10px}
+.sum b{display:block;font-size:1.15rem;font-variant-numeric:tabular-nums}
+.sum span{font-size:.75rem;color:var(--mut)}
+h2{font-size:1rem;margin:14px 0 6px}
+details.day{background:var(--card);border:1px solid var(--bd);border-radius:10px;margin-bottom:8px}
+details.day>summary{cursor:pointer;padding:10px 12px;display:flex;justify-content:space-between;gap:8px;font-weight:600;list-style:none}
+details.day>summary::-webkit-details-marker{display:none}
+details.day>summary small{color:var(--mut);font-weight:400}
+details.day.hit{border-color:var(--acc);box-shadow:0 0 0 2px var(--soft)}
+.ent{padding:0 12px 12px}
+.ent h3{font-size:.9rem;margin:8px 0 4px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+.ent h3 button{padding:4px 10px;font-size:.8rem}
+table.t{width:100%;border-collapse:collapse;font-size:.88rem;font-variant-numeric:tabular-nums;margin-bottom:6px}
+table.t th,table.t td{border:1px solid var(--bd);padding:5px 7px;text-align:left}
+table.t th{background:var(--soft);font-weight:600}
+table.t td:last-child,table.t th:last-child{text-align:right}
+table.t tr.lt td{font-weight:700;background:var(--bg)}
+.empty{color:var(--mut);text-align:center;padding:18px 0}
+a.dl{display:block;text-align:center;text-decoration:none;color:var(--acc);border:1px dashed var(--bd);border-radius:7px;padding:9px;margin-top:10px}
 </style></head><body><main>
 <h1>Daily Input Report</h1>
 <p class="sub">DSF Fashion Ltd – fill in your line, style, color and pcs, then send it to the WhatsApp group.</p>
+<div class="tabs"><button id="tE" class="on">Entry</button><button id="tR">Monthly report</button></div>
+<div class="sv" id="sv">Connecting…</div>
+
+<div id="vEntry">
+<p class="note" id="who" hidden></p>
 
 <div class="card two">
   <div><label for="nm">Your name</label><input id="nm" placeholder="e.g. Rahim"></div>
@@ -63,20 +95,102 @@ canvas{width:100%;height:auto;border:1px solid var(--bd);border-radius:8px;backg
   </div>
   <div class="ln" id="st"></div>
 </div>
-<button id="rs" style="width:100%">Clear today’s entries</button>
+<button id="rs" style="width:100%">Clear this day’s entries</button>
+</div>
+
+<div id="vReport" hidden>
+  <div class="card rp-top">
+    <div><label for="rpM">Month</label><input id="rpM" type="month"></div>
+    <div><label for="rpD">Go to date</label><input id="rpD" type="date"></div>
+  </div>
+  <div id="rpBody"><p class="empty">Loading…</p></div>
+</div>
 </main>
 <script>
-const K='dsf_input_v1';
+const OLD='dsf_input_v1';
 const $=id=>document.getElementById(id);
 const fmt=n=>Number(n).toLocaleString('en-US');
 const newLine=n=>({name:'Line '+n,rows:[{s:'',c:'',p:''}]});
 function todayStr(){const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)}
-let S;
-try{S=JSON.parse(localStorage.getItem(K)||'null')}catch(e){S=null}
-if(!S||!Array.isArray(S.lines)||!S.lines.length)S={name:'',date:todayStr(),lines:[newLine(1),newLine(2)]};
-if(S.date!==todayStr()){S.date=todayStr();S.lines=[newLine(1),newLine(2)]}
-function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
-const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const LS={get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+
+/* ---- this device's id (one person = one record per day on the server) ---- */
+let DEV=LS.get('dsf_dev',null);
+if(!DEV){DEV='d'+Date.now().toString(36)+Math.random().toString(36).slice(2,10);LS.set('dsf_dev',DEV)}
+
+/* ---- outbox: anything not yet confirmed by the server stays here, so nothing is lost offline ---- */
+const outbox=LS.get('dsf_outbox',{});          // key "date|id" -> record
+const snapKeys=new Set();
+let S,timer=null,busy=false,retry=null;
+const blank=(date,id)=>({id,name:LS.get('dsf_name',''),date,lines:[newLine(1),newLine(2)],updatedAt:0});
+function norm(r){
+  r.lines=Array.isArray(r.lines)&&r.lines.length?r.lines:[newLine(1)];
+  r.lines.forEach(l=>{l.name=l.name||'';l.rows=Array.isArray(l.rows)&&l.rows.length?l.rows:[{s:'',c:'',p:''}]});
+  r.name=r.name||'';return r;
+}
+const keyOf=r=>r.date+'|'+r.id;
+function setStatus(kind,extra){
+  const el=$('sv'),t=new Date().toLocaleTimeString('en-GB');
+  el.className='sv'+(kind==='off'?' off':'');
+  el.textContent=kind==='saving'?'Saving…':
+    kind==='saved'?'✓ Saved on the server · '+t:
+    kind==='off'?'⚠ Server not reachable – your entry is kept on this phone and will upload automatically.':
+    kind==='ok'?'✓ Connected to server':extra||'';
+}
+/* called after every edit: live save (350 ms after the last keystroke) */
+function save(snap){
+  if(!S.dirty)return;
+  S.updatedAt=Date.now();
+  const k=keyOf(S);outbox[k]=S;if(snap)snapKeys.add(k);
+  LS.set('dsf_outbox',outbox);LS.set('dsf_name',S.name);
+  setStatus('saving');clearTimeout(timer);timer=setTimeout(flush,350);
+}
+async function flush(){
+  clearTimeout(timer);
+  if(busy){return}
+  busy=true;
+  try{
+    let fail=false;
+    for(const k of Object.keys(outbox)){
+      const rec=outbox[k],sent=rec.updatedAt;
+      const body=JSON.stringify({name:rec.name,lines:rec.lines,updatedAt:sent});
+      try{
+        const r=await fetch('/api/day/'+rec.date+'/'+rec.id+(snapKeys.has(k)?'?snap=1':''),{method:'PUT',headers:{'Content-Type':'application/json'},body});
+        if(!r.ok)throw 0;
+        if(outbox[k]&&outbox[k].updatedAt===sent){delete outbox[k];snapKeys.delete(k)}
+      }catch(e){fail=true;break}
+    }
+    LS.set('dsf_outbox',outbox);
+    if(fail){setStatus('off');clearTimeout(retry);retry=setTimeout(flush,5000)}
+    else if(Object.keys(outbox).length){busy=false;return flush()}
+    else setStatus('saved');
+  }finally{busy=false}
+}
+window.addEventListener('online',flush);
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&Object.keys(outbox).length)flush()});
+window.addEventListener('pagehide',()=>{ // last-second save when the page is closed
+  Object.keys(outbox).forEach(k=>{const r=outbox[k];
+    try{fetch('/api/day/'+r.date+'/'+r.id,{method:'PUT',keepalive:true,headers:{'Content-Type':'application/json'},body:JSON.stringify({name:r.name,lines:r.lines,updatedAt:r.updatedAt})})}catch(e){}});
+});
+
+/* ---- open a day (own record by default) ---- */
+async function openRec(date,id){
+  const k=date+'|'+id;let rec=null,online=true;
+  if(outbox[k])rec=outbox[k];                       // unsent local edits win
+  else{
+    try{
+      const r=await fetch('/api/day/'+date+'/'+id,{cache:'no-store'});
+      if(r.status===200)rec=await r.json();else if(r.status!==404)throw 0;
+    }catch(e){online=false}
+  }
+  S=norm(rec||blank(date,id));S.dirty=false;
+  $('nm').value=S.name;$('dt').value=S.date;
+  const w=$('who');w.hidden=S.id===DEV;
+  if(!w.hidden)w.textContent='You are editing the saved entry of '+(S.name||'another person')+' ('+S.date.split('-').reverse().join('-')+'). Changes are saved to that entry.';
+  render();
+  if(!online)setStatus('off');else if(Object.keys(outbox).length)flush();else setStatus('ok');
+}
 
 function render(){
   $('lines').innerHTML=S.lines.map((l,i)=>`
@@ -179,16 +293,19 @@ function update(){
   save();
 }
 
-$('nm').value=S.name;$('dt').value=S.date;
-$('nm').oninput=e=>{S.name=e.target.value;update()};
-$('dt').onchange=e=>{if(e.target.value){S.date=e.target.value;update()}};
-$('addLine').onclick=()=>{S.lines.push(newLine(S.lines.length+1));render()};
+$('nm').oninput=e=>{S.name=e.target.value;S.dirty=true;update()};
+$('dt').onchange=async e=>{
+  if(!e.target.value)return;
+  clearTimeout(timer);await flush();             // finish saving the current day first
+  openRec(e.target.value,DEV);                   // then load that day (old days are never erased)
+};
+$('addLine').onclick=()=>{S.lines.push(newLine(S.lines.length+1));S.dirty=true;render()};
 $('lines').addEventListener('input',e=>{
   const f=e.target.dataset.f;if(!f)return;
   const li=+e.target.closest('[data-l]').dataset.l,rw=e.target.closest('[data-r]');
   if(f==='n')S.lines[li].name=e.target.value;
   else S.lines[li].rows[+rw.dataset.r][f]=e.target.value;
-  update();
+  S.dirty=true;update();
 });
 $('lines').addEventListener('click',e=>{
   const a=e.target.dataset.a;if(!a)return;
@@ -196,7 +313,7 @@ $('lines').addEventListener('click',e=>{
   if(a==='ar')l.rows.push({s:'',c:'',p:''});
   if(a==='dr'){l.rows.splice(+e.target.closest('[data-r]').dataset.r,1);if(!l.rows.length)l.rows.push({s:'',c:'',p:''})}
   if(a==='dl')S.lines.splice(li,1);
-  render();
+  S.dirty=true;render();
 });
 $('wa').onclick=async()=>{
   const b=build();if(!b.text)return;
@@ -218,6 +335,78 @@ $('cp').onclick=async()=>{
   try{await navigator.clipboard.writeText(b.text);$('st').textContent='Copied. Paste it in the WhatsApp group.'}
   catch(e){const r=document.createRange();r.selectNodeContents($('pv'));const s=getSelection();s.removeAllRanges();s.addRange(r);$('st').textContent='Text selected. Press copy on your phone.'}
 };
-$('rs').onclick=()=>{if(confirm('Clear all of today’s entries?')){S.lines=[newLine(1),newLine(2)];render()}};
-render();
+$('rs').onclick=()=>{if(confirm('Clear all entries of this day? (A safety copy is kept on the server.)')){S.lines=[newLine(1),newLine(2)];S.dirty=true;render();save(true)}};
+
+/* ================= Monthly report ================= */
+const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const dlabel=d=>{const [y,m,dd]=d.split('-'),w=new Date(+y,+m-1,+dd).getDay();return dd+' '+MN[+m-1]+' '+y+' ('+DN[w]+')'};
+let MD=null;
+function tab(r){
+  $('vEntry').hidden=r;$('vReport').hidden=!r;
+  $('tE').classList.toggle('on',!r);$('tR').classList.toggle('on',r);
+  if(r){if(!$('rpM').value)$('rpM').value=S.date.slice(0,7);loadMonth($('rpM').value)}
+}
+$('tE').onclick=()=>tab(false);
+$('tR').onclick=async()=>{clearTimeout(timer);await flush();tab(true)};
+async function loadMonth(m,hitDate){
+  if(!/^\d{4}-\d{2}$/.test(m))return;
+  $('rpBody').innerHTML='<p class="empty">Loading…</p>';
+  try{
+    const r=await fetch('/api/month/'+m,{cache:'no-store'});if(!r.ok)throw 0;
+    MD=await r.json();setStatus(Object.keys(outbox).length?'off':'ok');
+  }catch(e){MD=null;$('rpBody').innerHTML='<p class="empty">Server not reachable. Start the server and try again.</p>';setStatus('off');return}
+  renderMonth(hitDate);
+}
+function renderMonth(hit){
+  const D=MD,[y,mm]=D.month.split('-');
+  if(!D.days.length){$('rpBody').innerHTML='<p class="empty">No input report saved for '+MN[+mm-1]+' '+y+'.</p>';return}
+  let h='<div class="sum"><div><b>'+fmt(D.total)+'</b><span>Total pcs</span></div><div><b>'+D.days.length+'</b><span>Days</span></div><div><b>'+D.entries+'</b><span>Entries</span></div></div>';
+  h+='<h2>Line-wise total – '+MN[+mm-1]+' '+y+'</h2><table class="t"><tr><th>Line</th><th>Pcs</th></tr>'+
+    D.lines.map(l=>'<tr><td>'+esc(l.name)+'</td><td>'+fmt(l.total)+'</td></tr>').join('')+
+    '<tr class="lt"><td>Month total</td><td>'+fmt(D.total)+'</td></tr></table>';
+  h+='<h2>Day-wise</h2>';
+  D.days.forEach(d=>{
+    h+='<details class="day'+(d.date===hit?' hit':'')+'" id="day-'+d.date+'"'+(d.date===hit?' open':'')+'><summary><span>'+dlabel(d.date)+'</span><span>'+fmt(d.total)+' pcs <small>· '+d.entries.length+' entr'+(d.entries.length>1?'ies':'y')+'</small></span></summary>';
+    d.entries.forEach(e=>{
+      h+='<div class="ent"><h3><span>'+esc(e.name||'(no name)')+' – '+fmt(e.total)+' pcs</span><button data-open="'+d.date+'|'+e.id+'">Edit</button></h3>';
+      e.lines.forEach(l=>{
+        h+='<table class="t"><tr><th colspan="2">'+esc(l.name)+'</th><th>Pcs</th></tr>'+
+          l.items.map(i=>'<tr><td>'+esc(i.s||'?')+'</td><td>'+esc(i.c||'?')+'</td><td>'+fmt(i.p)+'</td></tr>').join('')+
+          '<tr class="lt"><td colspan="2">Line total</td><td>'+fmt(l.total)+'</td></tr></table>';
+      });
+      h+='</div>';
+    });
+    h+='</details>';
+  });
+  h+='<a class="dl" href="/api/month/'+D.month+'.csv" download>Download this month (Excel / CSV)</a>';
+  $('rpBody').innerHTML=h;
+  if(hit){const el=$('day-'+hit);if(el)el.scrollIntoView({block:'center'})}
+}
+$('rpM').onchange=e=>{$('rpD').value='';loadMonth(e.target.value)};
+$('rpD').onchange=async e=>{
+  const d=e.target.value;if(!d)return;
+  $('rpM').value=d.slice(0,7);
+  await loadMonth(d.slice(0,7),d);
+  if(MD&&!MD.days.some(x=>x.date===d))$('rpBody').insertAdjacentHTML('afterbegin','<p class="warn">No entry saved on '+dlabel(d)+'.</p>');
+};
+$('rpBody').addEventListener('click',async e=>{
+  const o=e.target.dataset.open;if(!o)return;
+  const [date,id]=o.split('|');
+  await openRec(date,id);tab(false);window.scrollTo(0,0);
+});
+
+/* ---- start ---- */
+(async()=>{
+  // bring over anything typed with the previous (browser-only) version of this page
+  try{
+    const old=JSON.parse(localStorage.getItem(OLD)||'null');
+    if(old&&Array.isArray(old.lines)&&old.date&&!outbox[old.date+'|'+DEV]&&old.lines.some(l=>(l.rows||[]).some(r=>r.s||r.c||r.p))){
+      outbox[old.date+'|'+DEV]=Object.assign({id:DEV,updatedAt:Date.now()},{name:old.name||'',date:old.date,lines:old.lines});
+      LS.set('dsf_outbox',outbox);
+    }
+    localStorage.removeItem(OLD);
+  }catch(e){}
+  S=blank(todayStr(),DEV);render();            // show the form instantly, then load saved data
+  await openRec(todayStr(),DEV);
+})();
 </script></body></html>
